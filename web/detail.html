@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Product Detail</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = { theme: { extend: { colors: { apple: { text: '#1d1d1f', muted: '#86868b', border: '#d2d2d7', blue: '#0066cc' } }, fontFamily: { sans: ['Inter', 'sans-serif'] } } } }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #ffffff;
+            color: #1d1d1f;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen">
+
+    <div class="border-b border-apple-border sticky top-0 bg-white/80 backdrop-blur-md z-40">
+        <div class="max-w-5xl mx-auto px-4 py-3">
+            <a href="index.html" class="text-xs text-apple-blue hover:underline font-medium">&larr; Back to Catalog</a>
+        </div>
+    </div>
+
+    <div class="max-w-5xl mx-auto px-4 py-10" id="detailContent">
+        <div class="text-center py-10 text-apple-muted">Loading product details...</div>
+    </div>
+
+    <script>
+        let currentGroup = null;
+        let selected = { capacity: null, color: null };
+
+        const formatIDR = (amount) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(amount);
+
+        function cleanBaseName(fullName) {
+            let clean = fullName.replace(/\d+\/\d+\s*GB/ig, '').replace(/\d+\s*(GB|TB)/ig, '');
+            const colorRegex = /-\s*(Grey|Black|White|Teal|Pink|Desert Titanium|Natural Titanium|Black Titanium|White Titanium|Blue|Gold|Silver|Space Grey|Midnight|Starlight|Red|Green|Yellow|Purple|Coral|Graphite|Sierra Blue|Alpine Green)\b/ig;
+            return clean.replace(colorRegex, '').replace(/\(.*\)/g, '').replace(/Wi-Fi.*$/ig, '').replace(/5G/ig, '').replace(/-\s*$/, '').trim().replace(/\s{2,}/g, ' ');
+        }
+
+        async function loadDetail() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const targetId = urlParams.get('id');
+
+            if (!targetId) {
+                document.getElementById('detailContent').innerHTML = "Product not found.";
+                return;
+            }
+
+            let res = await fetch('../data/web/products.json');
+            if (!res.ok) res = await fetch('./data/web/products.json');
+            const rawProducts = await res.json();
+
+            const groups = {};
+            rawProducts.forEach(item => {
+                const key = cleanBaseName(item.Nama).toLowerCase();
+                if (!groups[key]) groups[key] = { id: key, baseName: cleanBaseName(item.Nama), brand: item.Brand, variants: [], thumbnail: item.Link_Gambar };
+                groups[key].variants.push(item);
+            });
+
+            currentGroup = groups[targetId];
+            if (!currentGroup) {
+                document.getElementById('detailContent').innerHTML = "Product not found in database.";
+                return;
+            }
+
+            const defaultVar = currentGroup.variants.sort((a, b) => (a.Harga || 0) - (b.Harga || 0)).find(v => v.Status_Stok === 'Ready') || currentGroup.variants[0];
+            selected.capacity = defaultVar.Kapasitas;
+            selected.color = defaultVar.Warna;
+
+            render();
+        }
+
+        window.updateSelection = function (type, val) {
+            selected[type] = val;
+            render();
+        };
+
+        function render() {
+            const caps = [...new Set(currentGroup.variants.map(v => v.Kapasitas).filter(Boolean))];
+            const cols = [...new Set(currentGroup.variants.map(v => v.Warna).filter(Boolean))];
+
+            let match = currentGroup.variants.find(v => (v.Kapasitas === selected.capacity || !caps.length) && (v.Warna === selected.color || !cols.length)) || currentGroup.variants[0];
+            const isReady = match.Status_Stok === 'Ready';
+
+            const excludeKeys = ['Nama', 'Link_Gambar', 'Link_Produk', 'SKU_Induk', 'SKU_Varian', 'Harga', 'Harga_Promo', 'Status_Stok'];
+            let specRows = '';
+            for (const [k, v] of Object.entries(match)) {
+                if (!excludeKeys.includes(k) && v !== null && v !== '') {
+                    const cleanKey = k.replace(/_/g, ' ');
+                    specRows += `
+            <div class="py-4 border-b border-apple-border flex flex-col sm:flex-row gap-2">
+              <span class="text-xs font-semibold text-apple-muted w-full sm:w-1/3 uppercase tracking-wider">${cleanKey}</span>
+              <span class="text-sm text-apple-text w-full sm:w-2/3 break-words">${v}</span>
+            </div>
+          `;
+                }
+            }
+
+            document.getElementById('detailContent').innerHTML = `
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
+          <div class="flex justify-center"><img src="${match.Link_Gambar || currentGroup.thumbnail}" loading="lazy" class="w-full max-w-sm object-contain" /></div>
+          <div class="space-y-8">
+            <div>
+              <p class="text-xs font-semibold text-apple-blue uppercase tracking-widest">${currentGroup.brand}</p>
+              <h1 class="text-3xl font-bold mt-1">${currentGroup.baseName}</h1>
+              <div class="text-2xl font-semibold mt-4">${formatIDR(match.Harga_Promo || match.Harga)}</div>
+            </div>
+
+            ${caps.length ? `<div><h3 class="text-xs font-semibold uppercase border-b pb-1 mb-2">Storage / RAM</h3><div class="grid grid-cols-3 gap-2">
+              ${caps.map(c => `<button onclick="updateSelection('capacity', '${c}')" class="py-2 border rounded text-xs ${selected.capacity === c ? 'border-apple-blue text-apple-blue ring-1 ring-apple-blue' : ''}">${c}</button>`).join('')}
+            </div></div>` : ''}
+
+            ${cols.length ? `<div><h3 class="text-xs font-semibold uppercase border-b pb-1 mb-2">Finish</h3><div class="grid grid-cols-3 gap-2">
+              ${cols.map(c => `<button onclick="updateSelection('color', '${c}')" class="py-2 border rounded text-xs ${selected.color === c ? 'border-apple-blue text-apple-blue ring-1 ring-apple-blue' : ''}">${c}</button>`).join('')}
+            </div></div>` : ''}
+
+            <div class="bg-[#f5f5f7] p-5 rounded flex justify-between items-center">
+              <div>
+                <p class="text-xs text-apple-muted font-mono mb-1">SKU: ${match.SKU_Varian || match.SKU_Induk}</p>
+                <div class="flex items-center gap-2 text-sm font-medium ${isReady ? 'text-green-700' : 'text-red-700'}">
+                  <div class="w-2 h-2 rounded-full ${isReady ? 'bg-green-500' : 'bg-red-500'}"></div>
+                  ${isReady ? `In Stock (${match.Stok_Qty})` : 'Out of Stock'}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Tech Specs Section -->
+        <div class="mt-20 max-w-3xl mx-auto">
+          <h2 class="text-xl font-bold text-apple-text mb-6">Tech Specs</h2>
+          <div class="border-t border-apple-border">
+            ${specRows || '<p class="text-sm text-apple-muted py-4">No detailed specifications available for this model.</p>'}
+          </div>
+        </div>
+      `;
+        }
+
+        loadDetail();
+    </script>
+</body>
+
+</html>

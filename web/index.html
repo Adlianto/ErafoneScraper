@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Store Catalog</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: { extend: { colors: { apple: { text: '#1d1d1f', muted: '#86868b', border: '#d2d2d7', blue: '#0066cc' } }, fontFamily: { sans: ['Inter', 'sans-serif'] } } }
+        }
+    </script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            background-color: #f5f5f7;
+            color: #1d1d1f;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #d2d2d7;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen flex flex-col">
+
+    <header class="bg-white/80 backdrop-blur-md sticky top-0 z-40 border-b border-apple-border">
+        <div class="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
+            <span class="font-semibold text-sm tracking-tight text-apple-text">Catalog</span>
+            <div id="statusBadge" class="text-xs text-apple-muted font-medium">Loading...</div>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 py-8 space-y-8 w-full flex-grow">
+
+        <section class="space-y-6">
+            <input type="text" id="searchInput" placeholder="Search products..."
+                class="w-full max-w-2xl mx-auto block px-4 py-3 bg-white border border-apple-border rounded text-sm shadow-sm focus:outline-none focus:border-apple-blue" />
+            <div id="categoryContainer" class="flex justify-center flex-wrap gap-2"></div>
+        </section>
+
+        <section>
+            <div id="productGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+            </div>
+        </section>
+
+    </main>
+    <script>
+        let rawProducts = [], groupedProducts = [], activeCategory = 'ALL', activeSearch = '';
+        let displayLimit = 20;
+
+        const formatIDR = (amount) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR' }).format(amount);
+
+        function cleanBaseName(fullName) {
+            if (!fullName) return 'Unknown Product';
+            let clean = fullName.replace(/\d+\/\d+\s*GB/ig, '').replace(/\d+\s*(GB|TB)/ig, '');
+            const colorRegex = /-\s*(Grey|Black|White|Teal|Pink|Desert Titanium|Natural Titanium|Black Titanium|White Titanium|Blue|Gold|Silver|Space Grey|Midnight|Starlight|Red|Green|Yellow|Purple|Coral|Graphite|Sierra Blue|Alpine Green)\b/ig;
+            return clean.replace(colorRegex, '').replace(/\(.*\)/g, '').replace(/Wi-Fi.*$/ig, '').replace(/5G/ig, '').replace(/-\s*$/, '').trim().replace(/\s{2,}/g, ' ');
+        }
+
+        async function initCatalog() {
+            try {
+                let res = await fetch('../data/web/products.json');
+                if (!res.ok) res = await fetch('./data/web/products.json');
+                rawProducts = await res.json();
+
+                const groups = {};
+                rawProducts.forEach(item => {
+                    const base = cleanBaseName(item.Nama);
+                    const key = base.toLowerCase();
+                    if (!groups[key]) groups[key] = { id: key, baseName: base, brand: item.Brand, category: item.Tipe_Produk, variants: [], minPrice: Infinity, thumbnail: item.Link_Gambar };
+
+                    const price = item.Harga_Promo || item.Harga || 0;
+                    if (price > 0 && price < groups[key].minPrice) groups[key].minPrice = price;
+                    groups[key].variants.push(item);
+                });
+
+                groupedProducts = Object.values(groups).sort((a, b) => a.baseName.localeCompare(b.baseName));
+                renderCategories();
+                renderGrid();
+            } catch (err) {
+                document.getElementById('productGrid').innerHTML = '<div class="col-span-full py-10 text-center">Data not found. Run Python scraper first.</div>';
+            }
+        }
+
+        function renderCategories() {
+            const types = ['ALL', ...new Set(rawProducts.map(i => i.Tipe_Produk).filter(Boolean))].sort();
+            document.getElementById('categoryContainer').innerHTML = types.map(cat => `
+        <button onclick="setCategory('${cat}')" class="shrink-0 whitespace-nowrap px-4 py-1.5 text-xs font-medium rounded border ${activeCategory === cat ? 'bg-apple-text text-white' : 'bg-white text-apple-text hover:border-apple-muted'}">${cat}</button>
+      `).join('');
+        }
+
+        function setCategory(cat) { activeCategory = cat; displayLimit = 40; renderGrid(); }
+        document.getElementById('searchInput').addEventListener('input', (e) => { activeSearch = e.target.value.toLowerCase(); displayLimit = 40; renderGrid(); });
+
+        function loadMore() {
+            displayLimit += 40;
+            renderGrid();
+        }
+
+        function renderGrid() {
+            const filtered = groupedProducts.filter(g => (activeCategory === 'ALL' || g.category === activeCategory) && (g.baseName.toLowerCase().includes(activeSearch)));
+            document.getElementById('statusBadge').textContent = `${filtered.length} models`;
+
+            const itemsToShow = filtered.slice(0, displayLimit);
+
+            let html = itemsToShow.map(group => `
+        <a href="detail.html?id=${encodeURIComponent(group.id)}" 
+           class="bg-white border border-apple-border rounded hover:border-apple-muted flex flex-col justify-between p-3 sm:p-5 transition-colors even:mt-8 sm:even:mt-0">
+          <div class="h-32 sm:h-40 flex items-center justify-center mb-4">
+            <img src="${group.thumbnail}" loading="lazy" alt="${group.baseName}" class="max-h-full object-contain" />
+          </div>
+          <div>
+            <p class="text-[9px] sm:text-[10px] text-apple-muted uppercase font-semibold">${group.category}</p>
+            <h3 class="font-semibold text-xs sm:text-sm mb-2 line-clamp-2">${group.baseName}</h3>
+            <p class="text-[10px] sm:text-xs text-apple-muted">${group.variants.length} configs</p>
+          </div>
+          <div class="mt-3 pt-2 sm:mt-4 sm:pt-3 border-t border-apple-border/50 text-xs sm:text-sm font-semibold">
+            <span class="text-[9px] sm:text-[10px] text-apple-muted uppercase block font-normal">From</span>${formatIDR(group.minPrice)}
+          </div>
+        </a>
+      `).join('');
+
+            if (displayLimit < filtered.length) {
+                html += `
+          <div class="col-span-full flex justify-center mt-6 mb-10">
+            <button onclick="loadMore()" class="px-6 py-2.5 bg-white border border-apple-border text-apple-text text-sm font-medium rounded-full shadow-sm hover:bg-apple-bg transition-colors">
+              Load More Products
+            </button>
+          </div>
+        `;
+            }
+
+            document.getElementById('productGrid').innerHTML = html;
+        }
+
+        initCatalog();
+    </script>
+</body>
+
+</html>
